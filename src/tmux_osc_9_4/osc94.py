@@ -46,6 +46,15 @@ class Osc94Command:
         return b"\x1b]9;4;" + f"{self.state_code};{self.progress}".encode("ascii") + final_terminator
 
 
+def make_command(state_code: int, progress: int, terminator: bytes = BEL) -> Osc94Command:
+    return Osc94Command(
+        state_code=state_code,
+        progress=progress,
+        raw=b"",
+        terminator=terminator,
+    )
+
+
 def parse_command(payload: bytes, raw: bytes, terminator: bytes) -> Osc94Command | None:
     try:
         state_text, progress_text = payload.decode("ascii").split(";", 1)
@@ -147,4 +156,3 @@ class Osc94StreamParser:
 
             del self._buffer[:raw_end]
             cursor = 0
-
