@@ -12,7 +12,15 @@ from tmux_osc_9_4.state_store import StateStore
 from tmux_osc_9_4.tmux_runtime import TmuxRuntime
 
 
-PANE_ID_PATTERN = re.compile(r"^%\d+$")
+PANE_ID_PATTERN = re.compile(r"^%?\d+$")
+
+
+def normalize_pane_id(pane_id: str) -> str:
+    if PANE_ID_PATTERN.match(pane_id) is None:
+        raise SystemExit(f"Invalid pane id: {pane_id}")
+    if pane_id.startswith("%"):
+        return pane_id
+    return f"%{pane_id}"
 
 
 def build_manager(state_dir: Path) -> Osc94Manager:
@@ -25,8 +33,7 @@ def command_sync(args: argparse.Namespace) -> int:
 
 
 def command_observe(args: argparse.Namespace) -> int:
-    if PANE_ID_PATTERN.match(args.pane_id) is None:
-        raise SystemExit(f"Invalid pane id: {args.pane_id}")
+    pane_id = normalize_pane_id(args.pane_id)
 
     parser = Osc94StreamParser()
     manager = build_manager(args.state_dir)
@@ -37,7 +44,7 @@ def command_observe(args: argparse.Namespace) -> int:
             break
 
         for command in parser.feed(chunk):
-            manager.record_command(args.pane_id, command)
+            manager.record_command(pane_id, command)
 
     return 0
 
