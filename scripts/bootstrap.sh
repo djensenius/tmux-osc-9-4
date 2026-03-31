@@ -6,8 +6,6 @@ DEFAULT_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-osc-9-4"
 
 tmux set-option -gq "@osc94_enabled" "on"
 tmux set-option -gq "@osc94_state_dir" "$DEFAULT_STATE_DIR"
-tmux set-option -gq "@osc94_debug" "off"
-tmux set-option -gq "@osc94_restore_hidden_on_refocus" "on"
 tmux set-option -gq "@osc94_python_bin" "python3"
 
 mkdir -p "$DEFAULT_STATE_DIR"
