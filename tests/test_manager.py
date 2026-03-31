@@ -22,7 +22,7 @@ class FakeRuntime:
     def list_pane_ids(self) -> list[str]:
         return list(self.pane_ids)
 
-    def write_to_client_tty(self, client_tty: str, payload: bytes) -> None:
+    def write_to_client_tty(self, client_tty: str, payload: bytes) -> bool:
         self.writes.append((client_tty, payload))
         return True
 
@@ -81,6 +81,19 @@ class ManagerTests(unittest.TestCase):
         manager.sync()
 
         self.assertEqual(manager.store.load_pane_states(), {})
+
+    def test_sync_preserves_original_terminator_when_available(self) -> None:
+        manager, runtime = self.make_manager()
+        runtime.pane_ids = ["%1"]
+        runtime.clients = [TmuxClient(client_tty="/tmp/client", visible_pane_id="%1")]
+
+        manager.record_command("%1", make_command(1, 10))
+        runtime.writes.clear()
+        command = make_command(1, 42, b"\x1b\\")
+        command = command.__class__(state_code=1, progress=42, raw=b"\x1b]9;4;1;42\x1b\\", terminator=b"\x1b\\")
+        manager.record_command("%1", command)
+
+        self.assertEqual(runtime.writes, [("/tmp/client", b"\x1b]9;4;1;42\x1b\\")])
 
 
 if __name__ == "__main__":

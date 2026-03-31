@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
+from json import JSONDecodeError
 from pathlib import Path
 
 import fcntl
 
-from tmux_osc_9_4.osc94 import BEL, Osc94Command, make_command
+from tmux_osc_9_4.osc94 import BEL, ST, Osc94Command, make_command
 from tmux_osc_9_4.reconcile import PaneProgressState
 
 
@@ -49,12 +52,16 @@ class StateStore:
     def load_pane_states(self) -> dict[str, PaneProgressState]:
         pane_states: dict[str, PaneProgressState] = {}
         for path in self.panes_dir.glob("*.json"):
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = self._read_json(path)
+            if data is None:
+                continue
             command = None
             state_code = data.get("state_code")
             progress = data.get("progress")
+            terminator_name = data.get("terminator", "bel")
             if state_code is not None and progress is not None:
-                command = make_command(state_code, progress, BEL)
+                terminator = ST if terminator_name == "st" else BEL
+                command = make_command(state_code, progress, terminator)
             pane_states[data["pane_id"]] = PaneProgressState(
                 pane_id=data["pane_id"],
                 command=command,
@@ -69,11 +76,16 @@ class StateStore:
             "generation": pane_state.generation,
             "state_code": None if pane_state.command is None else pane_state.command.state_code,
             "progress": None if pane_state.command is None else pane_state.command.progress,
+            "terminator": None
+            if pane_state.command is None
+            else ("st" if pane_state.command.terminator == ST else "bel"),
         }
-        path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        self._write_json(path, payload)
 
     def replace_pane_states(self, pane_states: dict[str, PaneProgressState]) -> None:
         self.prune_missing_panes(set(pane_states))
+        for pane_state in pane_states.values():
+            self.save_pane_state(pane_state)
 
     def prune_missing_panes(self, existing_pane_ids: set[str]) -> None:
         for path in self.panes_dir.glob("*.json"):
@@ -85,7 +97,9 @@ class StateStore:
         path = self.clients_dir / f"{_safe_name(client_tty)}.json"
         if not path.exists():
             return None
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = self._read_json(path)
+        if data is None:
+            return None
         return ClientRenderState(
             client_tty=data["client_tty"],
             visible_pane_id=data.get("visible_pane_id"),
@@ -101,14 +115,39 @@ class StateStore:
             "state_code": client_state.state_code,
             "progress": client_state.progress,
         }
-        path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        self._write_json(path, payload)
 
     def prune_missing_clients(self, existing_client_ttys: set[str]) -> None:
         for path in self.clients_dir.glob("*.json"):
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = self._read_json(path)
+            if data is None:
+                continue
             if data["client_tty"] not in existing_client_ttys:
                 path.unlink(missing_ok=True)
 
     def remove_client_state(self, client_tty: str) -> None:
         path = self.clients_dir / f"{_safe_name(client_tty)}.json"
         path.unlink(missing_ok=True)
+
+    def _read_json(self, path: Path) -> dict[str, object] | None:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, JSONDecodeError):
+            path.unlink(missing_ok=True)
+            return None
+
+    def _write_json(self, path: Path, payload: dict[str, object]) -> None:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f"{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            json.dump(payload, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+            temp_path = Path(handle.name)
+
+        temp_path.replace(path)

@@ -53,7 +53,8 @@ class Osc94Manager:
             return
 
         emitted = make_command(0, 0, BEL) if desired is None else desired
-        wrote = self.runtime.write_to_client_tty(client.client_tty, emitted.encode(BEL))
+        payload = emitted.raw or emitted.encode()
+        wrote = self.runtime.write_to_client_tty(client.client_tty, payload)
         if not wrote:
             self.store.remove_client_state(client.client_tty)
             return
